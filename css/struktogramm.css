@@ -337,3 +337,13 @@
 .sga input[type=range] { accent-color: #c8321f; }
 /* Tabellenregeln der einbindenden Seite (z. B. Rahmen um table/tr auf informatik-bg.de) nicht übernehmen (26.10.2026) */
 .sga-vars table, .sga-vars tr { border: 0; background: none; box-shadow: none; }
+/* Ziehen und Ablegen (04.11.2026): gezogenes Kästchen blau hinterlegt, Lücke an der alten Stelle, Schild am Mauszeiger */
+body.sg-zieh-aktiv, body.sg-zieh-aktiv * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; }
+body.sg-zieh-aktiv .sg-ins:hover { background: #fff; }
+body.sg-zieh-aktiv .sg-ins:hover::before, body.sg-zieh-aktiv .sg-ins:hover .plus { opacity: 0; }
+body.sg-zieh-aktiv .sg-empty:hover { background: none; outline-color: transparent; color: var(--ins-soft); }
+body.sg-zieh-aktiv .sg-empty:hover::before { background: var(--ins-soft); }
+.sg-zieh-luecke { box-sizing: border-box; border: 1px dashed #9aa9bd; background: #f3f5f8; }
+.sg-box.sg-zieh-box, .sg-box.sg-zieh-box .sg-box { background: #dfe9f8 !important; }
+.sg-box.sg-zieh-box { box-shadow: inset 0 0 0 2px #2a6fd6; }
+.sg-zieh-schild { position: fixed; z-index: 10000; pointer-events: none; max-width: 360px; padding: 4px 9px; font: 13px/1.35 'Source Sans Pro', 'Mars Sans', sans-serif; color: #fff; background: #2a6fd6; border-radius: 4px; box-shadow: 0 3px 10px rgba(0,0,0,.25); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .92; letter-spacing: normal; text-transform: none; }

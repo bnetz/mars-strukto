@@ -226,11 +226,7 @@ window.Struktogramm = {}; // nur als Eigenschaft von window, kein const – sons
   /* Arrays nur im Array Trainingscamp; sonst eine klare Meldung statt der Array-Schreibweise */
   /* Abi-Drill aktiv (app.js setzt Struktogramm.abiErlaubt auf die Befehle der Aufgabe, sonst null) */
   function abiModus() { return Array.isArray(Struktogramm.abiErlaubt); }
-  /* Prüfungsaufgaben vergleichen in Bedingungen auch mit einem einzelnen = („i = 4 ODER i = 5“) */
-  function abiVergleich(t) {
-    if (!abiModus()) return t;
-    return String(t).split(/("[^"]*"|„[^“”]*[“”])/).map((x, i) => i % 2 ? x : x.replace(/([^<>=!])=(?!=)/g, '$1==')).join('');
-  }
+  /* Ein einzelnes = in Bedingungen ist auch im Abi-Drill ein Fehler (04.11.2026, Guana: „Fehler wie überall“; vorher galt es dort als Vergleich) */
   /* Namen von Variablen, Unterprogrammen und Parametern (24.10.2026, Guana: „In Variablennamen dürfen keine Umlaute und keine
      Sonderzeichen vorkommen“ – aber mit einer Meldung, die sagt, was los ist): null = in Ordnung, sonst die Meldung */
   function nameFehler(n, art) {
@@ -262,6 +258,27 @@ window.Struktogramm = {}; // nur als Eigenschaft von window, kein const – sons
     for (let alt = null; alt !== t;) { alt = t; t = t.replace(/[A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*\s*\([^()]*\)/g, '0').replace(/\[[^\[\]]*\]/g, '0'); }
     const m = /(\d+)\s*,\s*(\d+)/.exec(t); if (!m) return;
     throw new TransError(`${what ? what + ': ' : ''}Dezimalzahlen schreibt man mit Punkt statt Komma – „${m[1]}.${m[2]}“ statt „${m[0]}“.`);
+  }
+  /* Vergleichszeichen mit Leerzeichen dazwischen („> =“, „= =“) oder verdreht („=<“, „=>“) – nicht still verbessern, sondern sagen, was los ist
+     (04.11.2026, Guana: Schüler schreiben gern „treffer > = 5“, „treffer= =5“). Texte in Anführungszeichen bleiben unberührt. */
+  const VERGLEICH_NAME = { '>=': 'größer oder gleich', '<=': 'kleiner oder gleich', '==': 'gleich', '!=': 'ungleich', '&&': 'und', '||': 'oder' };
+  function vergleichsZeichen(text, what) {
+    const teile = String(text || '').split(/("(?:[^"\\]|\\.)*"|„[^“”]*[“”])/);
+    const code = (f) => teile.map((x, i) => i % 2 ? x : f(x)).join('');
+    const ohne = teile.filter((x, i) => i % 2 === 0).join(' "" ');
+    const vor = what ? what + ': ' : '';
+    let m = /([<>!=])\s+=|&\s+&|\|\s+\|/.exec(ohne);
+    if (m) {
+      const op = m[0].replace(/\s+/g, '');
+      const vorschlag = code(x => x.replace(/\s*([<>!=])\s+=\s*/g, ' $1= ').replace(/\s*&\s+&\s*/g, ' && ').replace(/\s*\|\s+\|\s*/g, ' || ')).replace(/ {2,}/g, ' ').trim();
+      throw new TransError(`${vor}„${m[0]}“ geht nicht – „${op}“ (${VERGLEICH_NAME[op]}) schreibt man ohne Leerzeichen dazwischen. Also „${vorschlag}“.`);
+    }
+    m = /(^|[^<>=!])=\s*([<>])(?!=)/.exec(ohne);
+    if (m) {
+      const op = m[2] + '=', falsch = m[0].slice(m[1].length);
+      const vorschlag = code(x => x.replace(/(^|[^<>=!])\s*=\s*([<>])(?!=)\s*/g, '$1 $2= ')).replace(/ {2,}/g, ' ').trim();
+      throw new TransError(`${vor}„${falsch}“ gibt es nicht – „${VERGLEICH_NAME[op]}“ schreibt man „${op}“ (erst ${m[2]}, dann =). Also „${vorschlag}“.`);
+    }
   }
   /* Namen im Kästchen vorab prüfen – sonst kämen nur allgemeine Meldungen wie „Erwartet: variable [als Datentyp]“ */
   function namenImKaestchen(text) {
@@ -333,11 +350,18 @@ window.Struktogramm = {}; // nur als Eigenschaft von window, kein const – sons
       let src = preJava(String(text).trim());
       if (!src) throw new TransError((what || 'Ausdruck') + ' fehlt');
       dezimalKomma(text, what);
+      vergleichsZeichen(text, what);
       let ast;
       try { ast = Interp.parseExpr(src); }
       catch (e) {
         let msg = e.message || String(e);
-        if (/Zuweisungen gehören/.test(msg)) msg = 'Ein einzelnes = ist eine Zuweisung. Für einen Vergleich == verwenden.';
+        // Einzelnes = (04.11.2026, Guana: „versuche[index] = 0“ in einer Bedingung muss gemeldet werden – mit der Frage, ob == gemeint ist)
+        if (/Zuweisung gehört/.test(msg)) {
+          const vorschlag = String(text).trim().split(/("[^"]*"|„[^“”]*[“”])/).map((x, i) => i % 2 ? x : x.replace(/([^<>=!])\s*=\s*(?!=)/g, '$1 == ')).join('');
+          msg = what === 'Bedingung'
+            ? `Ein einzelnes = ist eine Zuweisung. Meinst du den Vergleich ==, also „${vorschlag}“?`
+            : 'Ein einzelnes = ist eine Zuweisung. Zum Vergleichen schreibt man ==.';
+        }
         throw new TransError((what ? what + ': ' : '') + msg);
       }
       const edits = [];
@@ -619,7 +643,7 @@ window.Struktogramm = {}; // nur als Eigenschaft von window, kein const – sons
         return [w];
       }
       if ((m = /^Wiederhole solange\s+(.+)$/.exec(head))) {
-        const c = this.expr(abiVergleich(m[1]), scope, box.id, 'Bedingung');
+        const c = this.expr(m[1], scope, box.id, 'Bedingung');
         if (c.type && c.type !== 'boolean') throw new TransError('Die Bedingung muss wahr oder falsch ergeben (z. B. x < 10)');
         // Bedingung ohne Variable und ohne Peetie-Befehl (z. B. „2 > 1“, „wahr“) ändert sich nie – die Schleife liefe endlos (Guana, 30.09.2026)
         if (istKonstant(c.ast)) throw new TransError(`Die Bedingung „${m[1].trim()}“ enthält keine Variable${Struktogramm.TEXTE.befehlBeispiel ? ' und keinen ' + Struktogramm.TEXTE.befehl : ''} – sie bleibt immer gleich, die Schleife würde nie enden (oder nie laufen). Nimm eine Bedingung, die sich im Lauf ändert.`);
@@ -640,7 +664,7 @@ window.Struktogramm = {}; // nur als Eigenschaft von window, kein const – sons
         zaehlvariable(v);
         const st = this.expr(start, scope, box.id, 'Startwert');
         const pre = [this.link(neu ? F.var('int', v, st.java) : F.assign(v, st.java), box.id)];
-        const c = this.expr(abiVergleich(cond), scope, box.id, 'Bedingung');
+        const c = this.expr(cond, scope, box.id, 'Bedingung');
         const w = this.link(F.while(c.java), box.id);
         const stepE = step ? this.expr(step, scope, box.id, 'Schrittweite') : { java: '1' };
         w.body = this.block(box.body, new Scope(scope));
@@ -666,7 +690,7 @@ window.Struktogramm = {}; // nur als Eigenschaft von window, kein const – sons
       const F = this.F;
       const cond = String(box.cond || '').replace(/^Wenn\s+/i, '').replace(/\s*\?$/, '').replace(/,\s*dann\s*$/i, '').trim();
       if (!cond) throw new TransError('Die Bedingung fehlt (z. B. „istFelsVoraus()“ oder „x > 5“)');
-      const c = this.expr(abiVergleich(cond), scope, box.id, 'Bedingung');
+      const c = this.expr(cond, scope, box.id, 'Bedingung');
       if (c.type && c.type !== 'boolean') throw new TransError(`Die Bedingung muss wahr oder falsch ergeben – „${cond}“ ist ${TYPES_DE[c.type] || c.type}`);
       const f = this.link(F.if(c.java), box.id);
       f.then = this.block(box.then, new Scope(scope));

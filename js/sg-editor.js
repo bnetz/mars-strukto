@@ -125,6 +125,11 @@ window.SgEditor = {}; // nur als Eigenschaft von window, kein const – sonst br
     return out.join('').replace(/^ +| +$/g, '').replace(/ {2,}/g, (m, off, all) => m);
   }
   SgEditor.formatiere = formatiere;
+  /* Liegt die Liste list innerhalb des Kästchens box (Zweige, Schleifenrumpf, beliebig tief – auch leere Listen)? */
+  SgEditor.listeIn = function listeIn(box, list) {
+    for (const l of [box.then, box.else, box.body]) if (l) { if (l === list) return true; for (const b of l) if (listeIn(b, list)) return true; }
+    return false;
+  };
 
   class Editor {
     constructor(host, doc, opts) {
@@ -139,7 +144,7 @@ window.SgEditor = {}; // nur als Eigenschaft von window, kein const – sonst br
       host.appendChild(this.main); if (!(opts && opts.sideHost)) host.appendChild(this.side);
       this.status = $('div', 'sg-status'); this.main.appendChild(this.status);
       this.moveBar = $('div', 'sg-movebar hidden'); this.main.appendChild(this.moveBar);
-      this.docEl = $('div', 'sg-doc'); this.main.appendChild(this.docEl);
+      this.docEl = $('div', 'sg-doc'); this.main.appendChild(this.docEl); this.docEl._sgEd = this; // Ziehen und Ablegen findet so den Editor
       this.buildSide();
       this.render();
       this.main.addEventListener('mousedown', (e) => { if (e.target === this.main || e.target === this.docEl) this.select(null); });
@@ -260,6 +265,11 @@ window.SgEditor = {}; // nur als Eigenschaft von window, kein const – sonst br
     /* Liste von Kästchen mit Einfügestellen. von/bis: nur ein Teil (Missionsrahmen: Deklarationen davor, der Rest im Rahmen);
        what = null: leerer Teil ist nur eine Einfügestelle (vor dem Rahmen) */
     renderList(list, listId, what, von, bis) {
+      const cont = this.renderListInnen(list, listId, what, von, bis); cont._sgList = list;
+      this.ziehLuecke(cont, list, von, bis);
+      return cont;
+    }
+    renderListInnen(list, listId, what, von, bis) {
       const cont = $('div', 'sg-cont'); cont.dataset.list = listId;
       if (von === undefined) { von = 0; bis = list.length; }
       if (von === bis) {
@@ -318,9 +328,8 @@ window.SgEditor = {}; // nur als Eigenschaft von window, kein const – sonst br
       if (list === this.doc.attributes && m.box.kind !== 'stmt') return false;
       if (m.list === this.doc.attributes && list !== this.doc.attributes) return false;
       if (list === m.list && (index === m.index || index === m.index + 1)) return false;
-      // nicht in sich selbst
-      let inside = false; Struktogramm.walk({ attributes: [], methods: [{ body: [m.box] }] }, (b, l) => { if (l === list) inside = true; });
-      return !inside;
+      // nicht in sich selbst – auch nicht in einen leeren Zweig darin (04.11.2026: walk sieht leere Listen nicht, das Kästchen verschwand)
+      return !SgEditor.listeIn(m.box, list);
     }
     finishMove(list, index) {
       const m = this.moving; if (!m) return;
@@ -374,6 +383,8 @@ window.SgEditor = {}; // nur als Eigenschaft von window, kein const – sonst br
     clear() { this.snapshot(); this.doc = Struktogramm.newDoc(); this.moving = null; this.afterChange(); }
     renderBox(b, list, index) {
       const el = $('div', 'sg-box sg-' + b.kind); el.dataset.id = b.id;
+      el._sgPos = { box: b, list, index }; // für Ziehen und Ablegen
+      if (this._zieh && this._zieh.box === b) el.classList.add('sg-zieh-box');
       const err = this.errors.find(e => e.boxId === b.id);
       if (err) el.classList.add('err');
       if (this.selected === b.id) el.classList.add('selected');
@@ -1147,9 +1158,9 @@ window.SgEditor = {}; // nur als Eigenschaft von window, kein const – sonst br
           out.push({ label: 'Aufruf: ' + label, insert: (field === 'text' && !afterAufruf) ? 'Aufruf: ' + call : call, doc: 'Eigenes Unterprogramm' + (m.rtype && m.rtype !== 'void' ? ' (liefert ' + m.rtype + ')' : ''), kind: 'user' });
         }
       }
-      // AND, OR, NOT als Vorschlag in Bedingungen (06.10.2026)
-      if ((field === 'cond' || field === 'head') && p && !/\s/.test(p)) for (const [w, d] of [['AND', 'und: beide Bedingungen müssen wahr sein'], ['OR', 'oder: mindestens eine Bedingung muss wahr sein'], ['NOT', 'nicht: kehrt die Bedingung um']])
-        if (w.toLowerCase().startsWith(p) && (w === 'NOT' || this._davorText)) out.unshift({ label: w, insert: w + ' ', doc: d, kind: 'op' });
+      // AND, OR, NOT als Vorschlag in Bedingungen (06.10.2026); UND, ODER, NICHT gehen genauso (04.11.2026, Guana) – && || ! tippt man direkt
+      if ((field === 'cond' || field === 'head') && p && !/\s/.test(p)) for (const [w, d] of [['NICHT', 'kehrt die Bedingung um (wie NOT, !)'], ['ODER', 'mindestens eine Bedingung muss wahr sein (wie OR, ||)'], ['UND', 'beide Bedingungen müssen wahr sein (wie AND, &&)'], ['NOT', 'nicht: kehrt die Bedingung um (wie NICHT, !)'], ['OR', 'oder: mindestens eine Bedingung muss wahr sein (wie ODER, ||)'], ['AND', 'und: beide Bedingungen müssen wahr sein (wie UND, &&)']])
+        if (w.toLowerCase().startsWith(p) && (w === 'NOT' || w === 'NICHT' || this._davorText)) out.unshift({ label: w, insert: w + ' ', doc: d, kind: 'op' });
       return out.slice(0, 14);
     }
     showCompletion(force) {
@@ -1255,7 +1266,7 @@ window.SgEditor = {}; // nur als Eigenschaft von window, kein const – sonst br
         else cands = vars;
       } else {
         this._davorText = !!upto.slice(0, upto.length - wort.length).trim();
-        const andere = this.candidates(wort, r.a === 'bed' ? 'cond' : 'text', true, null).filter(c => c.kind !== 'op' || /^(AND|OR|NOT) $/.test(c.insert)).filter(c => !(c.kind === 'cmd' && c.ret === 'void'));
+        const andere = this.candidates(wort, r.a === 'bed' ? 'cond' : 'text', true, null).filter(c => c.kind !== 'op' || /^(AND|OR|NOT|UND|ODER|NICHT) $/.test(c.insert)).filter(c => !(c.kind === 'cmd' && c.ret === 'void'));
         for (const c of andere) { c.prefix = wort; if (c.kind === 'user') c.insert = c.insert.replace(/^Aufruf:\s*/, ''); }
         // „Zeilenumbruch“ (Operatorenliste) am Ende einer Ausgabe anhängen: „… + Zeilenumbruch“ (Guana, 13.10.2026)
         const zu = r.a === 'wert' && wort && 'zeilenumbruch'.startsWith(wort.toLowerCase()) && wort.length < 13 ? [{ label: 'Zeilenumbruch', insert: 'Zeilenumbruch', doc: 'neue Zeile in der Ausgabe', kind: 'var', prefix: wort }] : [];
@@ -1356,6 +1367,109 @@ window.SgEditor = {}; // nur als Eigenschaft von window, kein const – sonst br
       if (e.altKey && e.key === 'ArrowDown') { e.preventDefault(); this.move(1); return; }
     }
 
+    /* ---------------- Ziehen und Ablegen (04.11.2026, Guana: „bau es ein“; vorher Entwurf build/entwurf11)
+       Kästchen mit der linken Maustaste packen und ziehen: Es steht sofort an der neuen Stelle (Vorschau), an der alten bleibt eine
+       gestrichelte Lücke, damit nichts unter der Maus nach oben rutscht. Loslassen übernimmt, Esc bricht ab, Strg+Z macht es rückgängig.
+       Die Maus-Ereignisse fängt ein Verteiler am Ende der Datei ab (einer für alle Editoren der Seite). */
+    ziehLuecke(cont, list, von, bis) {
+      const d = this._zieh; if (!d || list !== d.alteListe || !list.length) return; // leerer Zweig: „Anweisung einfügen“ hält den Platz
+      const k = d.danach ? list.indexOf(d.danach) : list.length;
+      if (k < 0 || list[k - 1] === d.box) return; // wieder an der alten Stelle: keine Lücke
+      const l = $('div', 'sg-zieh-luecke'); l.style.height = d.hoehe + 'px'; l.title = 'Hier stand das Kästchen';
+      const kinder = [...cont.children];
+      const bx = kinder.find(x => x._sgPos && x._sgPos.index === k);
+      const vor = bx ? bx.previousElementSibling : (kinder.length && (von === undefined || k === bis) ? kinder[kinder.length - 1] : null);
+      if (vor) cont.insertBefore(l, vor); else if (von === undefined) cont.appendChild(l);
+    }
+    /* Wohin käme das Kästchen, wenn man jetzt losließe? → { list, index, el } | 'bleibt' | null */
+    ziehZiel(x, y) {
+      const el = document.elementFromPoint(x, y);
+      if (!el || !this.docEl.contains(el)) return null;
+      const ins = el.closest('.sg-ins, .sg-empty');
+      if (ins && ins.parentElement && ins.parentElement._sgList) return { list: ins.parentElement._sgList, index: +ins.dataset.index, el: ins };
+      let bx = el.closest('.sg-box');
+      while (bx && !bx._sgPos) bx = bx.parentElement && bx.parentElement.closest('.sg-box');
+      if (!bx) return null;
+      if (bx.closest('.sg-zieh-box')) return 'bleibt';
+      const p = bx._sgPos, r = bx.getBoundingClientRect();
+      if (p.box.kind === 'stmt') return { list: p.list, index: y < r.top + r.height / 2 ? p.index : p.index + 1, el: bx };
+      // Verzweigung/Schleife: obere Hälfte des Kopfes → davor, ganz unten → dahinter, dazwischen nichts ändern
+      const kopf = bx.querySelector(':scope > .sg-if-head, :scope > .sg-loop-head');
+      const kr = kopf ? kopf.getBoundingClientRect() : r;
+      if (y < kr.top + kr.height / 2) return { list: p.list, index: p.index, el: bx };
+      if (y > r.bottom - 12) return { list: p.list, index: p.index + 1, el: bx };
+      return 'bleibt';
+    }
+    /* Kästchen an die Stelle setzen (Vorschau, ohne Speichern); der erste Schritt legt einen Rückgängig-Schritt an */
+    ziehSetzen(ziel) {
+      const d = this._zieh, box = d.box;
+      const s = Struktogramm.find(this.doc, box.id); if (!s || !s.list) return false;
+      let index = ziel.index;
+      if (ziel.list === s.list && (index === s.index || index === s.index + 1)) {
+        // Missionsrahmen: gleiche Stelle in der Liste, aber über die Grenze vor/in den Rahmen – nur das Merkmal wechseln
+        const vor = !ziel.el.closest('.sg-rahmen');
+        if (!this.istRahmenListe(s.list) || !!box.vor === vor) return false;
+        if (d.zuletzt && performance.now() - d.zuletzt.zeit < 60) return false;
+        if (!d.verschoben) { this.snapshot(); d.verschoben = true; }
+        d.zuletzt = { list: null, index: -1, x: d.x, y: d.y, zeit: performance.now() };
+        this.vorSetzen(s.list, box, vor); this.selected = box.id; this.render();
+        return true;
+      }
+      if (SgEditor.listeIn(box, ziel.list)) return false;
+      const neuIndex = ziel.list === s.list && index > s.index ? index - 1 : index;
+      // Nicht hin- und herspringen: zurück an die eben verlassene Stelle erst nach etwas Mausweg, und kurz Ruhe nach jedem Schritt
+      const z = d.zuletzt;
+      if (z && z.list === ziel.list && z.index === neuIndex && Math.abs(d.y - z.y) + Math.abs(d.x - z.x) < 24) return false;
+      if (z && performance.now() - z.zeit < 60) return false;
+      if (!d.verschoben) { this.snapshot(); d.verschoben = true; }
+      d.zuletzt = { list: s.list, index: s.index, x: d.x, y: d.y, zeit: performance.now() };
+      s.list.splice(s.index, 1);
+      ziel.list.splice(neuIndex, 0, box);
+      if (this.istRahmenListe(ziel.list)) this.vorSetzen(ziel.list, box, !ziel.el.closest('.sg-rahmen')); else delete box.vor;
+      this.selected = box.id; this.render();
+      return true;
+    }
+    async ziehBeginnen(box, hoehe) {
+      if (this.editing) { await this.commitEdit(); if (this.editing) return false; }
+      if (this.moving) this.cancelMove();
+      this.hideMenus();
+      const pos = Struktogramm.find(this.doc, box.id); if (!pos || !pos.list) return false;
+      const schild = $('div', 'sg-zieh-schild');
+      const t = box.kind === 'stmt' ? box.text : box.kind === 'if' ? 'Verzweigung: ' + (box.cond || '') : (box.head || 'Schleife');
+      schild.textContent = String(t || '').length > 60 ? String(t).slice(0, 57) + '…' : (t || '(leer)');
+      document.body.appendChild(schild);
+      this._zieh = { box, original: JSON.stringify(this.doc), verschoben: false, schild, alteListe: pos.list, danach: pos.list[pos.index + 1] || null, hoehe, x: 0, y: 0 };
+      document.body.classList.add('sg-zieh-aktiv');
+      try { window.getSelection().removeAllRanges(); } catch (e) { }
+      this.selected = box.id; this.render();
+      return true;
+    }
+    ziehBewegen(x, y) {
+      const d = this._zieh; if (!d) return;
+      d.x = x; d.y = y;
+      d.schild.style.left = (x + 14) + 'px'; d.schild.style.top = (y + 10) + 'px';
+      const z = this.ziehZiel(x, y); if (z && z !== 'bleibt') this.ziehSetzen(z);
+      // Bleibt die Maus kurz nach einem Schritt stehen, noch einmal nachsehen (der Schritt davor könnte in die Ruhepause gefallen sein)
+      clearTimeout(d.nach); d.nach = setTimeout(() => { if (this._zieh !== d) return; const z2 = this.ziehZiel(d.x, d.y); if (z2 && z2 !== 'bleibt') this.ziehSetzen(z2); }, 90);
+      // am oberen/unteren Rand des Struktogramms weiterrollen
+      if (d.rollt) return;
+      const rand = 36, schritt = () => { const r = this.docEl.getBoundingClientRect(); return d.y < r.top + rand ? -12 : d.y > r.bottom - rand ? 12 : 0; };
+      if (!schritt()) return;
+      d.rollt = setInterval(() => {
+        const st = this._zieh === d && schritt(); if (!st) { clearInterval(d.rollt); d.rollt = null; return; }
+        this.docEl.scrollTop += st;
+        const z2 = this.ziehZiel(d.x, d.y); if (z2 && z2 !== 'bleibt') this.ziehSetzen(z2);
+      }, 30);
+    }
+    ziehEnde(abbrechen) {
+      const d = this._zieh; if (!d) return;
+      clearInterval(d.rollt); clearTimeout(d.nach); d.schild.remove(); document.body.classList.remove('sg-zieh-aktiv');
+      this._zieh = null;
+      if (abbrechen && d.verschoben) { this.doc = JSON.parse(d.original); this.undoStack.pop(); this.selected = d.box.id; this.afterChange(true); }
+      else if (d.verschoben) { this.selected = d.box.id; this.afterChange(true); }
+      else this.render();
+    }
+
     /* ---------------- Seitenleiste */
     /* Welche Peetie-Befehle die Mission anbietet (Seitenleiste, Vorschläge); „alle Befehle zeigen“ blendet alle ein */
     setMission(key, art) { this.mission = key || null; this.art = art || null; this.side.innerHTML = ''; this.buildSide(); }
@@ -1364,4 +1478,41 @@ window.SgEditor = {}; // nur als Eigenschaft von window, kein const – sonst br
     buildSide() { }
   }
   SgEditor.Editor = Editor;
+
+  /* Ziehen und Ablegen: ein Verteiler für alle Editoren der Seite. Erst ab 6 px Mausweg wird gezogen – ein Klick bleibt ein Klick. */
+  (function () {
+    const SCHWELLE = 6;
+    let start = null; // { ed, box, x, y, hoehe, laeuft }
+    document.addEventListener('pointerdown', (e) => {
+      start = null;
+      if (e.button !== 0 || e.pointerType === 'touch') return;
+      if (!e.target.closest || e.target.closest('textarea, input, select, button, .sg-ins, .sg-empty, .sg-menu, .sg-ac, .sg-vorgabe, .sg-dlg')) return;
+      const bx = e.target.closest('.sg-box'); if (!bx || !bx._sgPos) return;
+      const docEl = bx.closest('.sg-doc'); if (!docEl || !docEl._sgEd) return;
+      start = { ed: docEl._sgEd, box: bx._sgPos.box, x: e.clientX, y: e.clientY, hoehe: Math.round(bx.getBoundingClientRect().height) };
+    }, true);
+    document.addEventListener('pointermove', async (e) => {
+      const st = start; if (!st) return;
+      if (!(e.buttons & 1)) { start = null; return; }
+      const ed = st.ed;
+      if (!ed._zieh) {
+        if (st.laeuft || Math.abs(e.clientX - st.x) + Math.abs(e.clientY - st.y) < SCHWELLE) return;
+        st.laeuft = true;
+        if (!(await ed.ziehBeginnen(st.box, st.hoehe)) || start !== st) { if (ed._zieh && start !== st) ed.ziehEnde(true); return; }
+      }
+      e.preventDefault();
+      ed.ziehBewegen(e.clientX, e.clientY);
+    }, true);
+    const ende = (abbrechen) => {
+      const st = start; start = null; if (!st || !st.ed._zieh) return;
+      st.ed.ziehEnde(abbrechen);
+      // der Klick nach dem Loslassen soll keine Lücke zum Bearbeiten öffnen
+      const weg = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+      document.addEventListener('click', weg, true); setTimeout(() => document.removeEventListener('click', weg, true), 0);
+    };
+    document.addEventListener('pointerup', () => ende(false), true);
+    document.addEventListener('pointercancel', () => ende(true), true);
+    window.addEventListener('blur', () => ende(true));
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && start && start.ed._zieh) { e.preventDefault(); e.stopPropagation(); ende(true); } }, true);
+  })();
 })();
