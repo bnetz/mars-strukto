@@ -293,6 +293,22 @@ window.Struktogramm = {}; // nur als Eigenschaft von window, kein const – sons
     for (const re of muster) { const m = re.exec(String(text || '').trim()); if (m) { const f = nameFehler(m[1]); if (f) throw new TransError(f); return; } }
   }
   function nurImCamp() { if (!Struktogramm.arraysErlaubt) throw new TransError('Arrays gibt es nur im Array Trainingscamp und im Abi-Drill (Menü „Episoden“ ganz unten)'); }
+  /* Zählvariable in ihrer eigenen Zählerschleife verändert (Guana, 28.11.2026: „Zähle schritt von 1 bis 50“ und darin „Zuweisung: schritt = schritt + 1“
+     zählt doppelt): Zuweisung, Einlesen oder eine innere Zählerschleife mit derselben Variablen ist ein Fehler am betreffenden Kästchen */
+  function zaehlvariableVeraendert(liste, v, kopf, melden) {
+    const esc = v.replace(/[$]/g, '\\$&');
+    const zuw = new RegExp('^\\s*(Zuweisung:\\s*' + esc + '\\s*(=|\\+\\+|--|[-+*/]=)|Einlesen:\\s*' + esc + '\\s*$|' + esc + '\\s*(\\+\\+|--)\\s*$)');
+    const innen = new RegExp('^\\s*(Zähle\\s+' + esc + '\\s+von\\s|Wiederhole von\\s+' + esc + '\\s*=)');
+    const text = 'ist die Zählvariable der Schleife „' + kopf + '“ und wird von der Schleife selbst weitergezählt. Hier darf sie nicht verändert werden – zum Mitzählen eine eigene Variable nehmen (z. B. „anzahl“).';
+    for (const b of liste || []) {
+      if (b.kind === 'stmt' && zuw.test(String(b.text || ''))) melden(b.id, '„' + v + '“ ' + text);
+      else if (b.kind === 'if') { zaehlvariableVeraendert(b.then, v, kopf, melden); zaehlvariableVeraendert(b.else, v, kopf, melden); }
+      else if (b.kind === 'loop') {
+        if (innen.test(String(b.head || ''))) melden(b.id, 'Die innere Schleife benutzt dieselbe Zählvariable „' + v + '“ wie die äußere Schleife „' + kopf + '“. Jede Schleife braucht ihre eigene Zählvariable.');
+        zaehlvariableVeraendert(b.body, v, kopf, melden);
+      }
+    }
+  }
   class Translator {
     constructor(doc, opts) {
       this.doc = doc; this.opts = opts || {}; this.errors = []; this.map = new Map(); // strideId -> boxId
@@ -669,6 +685,7 @@ window.Struktogramm = {}; // nur als Eigenschaft von window, kein const – sons
         const stepE = step ? this.expr(step, scope, box.id, 'Schrittweite') : { java: '1' };
         w.body = this.block(box.body, new Scope(scope));
         w.body.push(this.link(F.assign(v, `${v} + ${/^-/.test(stepE.java) ? '(' + stepE.java + ')' : stepE.java}`), box.id));
+        zaehlvariableVeraendert(box.body, v, head, (id, msg) => this.err(id, msg));
         return [...pre, w];
       }
       if ((m = /^Zähle\s+([A-Za-z_]\w*)\s+von\s+(.+?)\s+bis\s+(.+?)(?:,\s*Schrittweite\s+(.+))?$/.exec(head))) {
@@ -681,6 +698,7 @@ window.Struktogramm = {}; // nur als Eigenschaft von window, kein const – sons
         const w = this.link(F.while(`${v} ${neg ? '>=' : '<='} ${eb.java}`), box.id);
         w.body = this.block(box.body, new Scope(scope));
         w.body.push(this.link(F.assign(v, `${v} + ${neg ? '(' + es.java + ')' : es.java}`), box.id));
+        zaehlvariableVeraendert(box.body, v, head, (id, msg) => this.err(id, msg));
         return [...pre, w];
       }
       throw new TransError('Schleifenkopf nach Operatorenliste: „Wiederhole solange bedingung“, „Wiederhole von i = 0 solange i < 5, Schrittweite 1“ oder „Zähle i von 1 bis 10, Schrittweite 1“');

@@ -7,7 +7,7 @@
 'use strict';
 window.SgPaket = {
   name: 'Mars-Strukto',
-  version: '1.1',
+  version: '1.2',
   datum: '2026-11-04',
   /* Adresse des Paketordners (endet mit /), aus der Adresse dieser Datei – für Schriften beim Bild-Export */
   basis: (function () { try { return new URL('../', document.currentScript.src).href; } catch (e) { return ''; } })()
