@@ -609,7 +609,7 @@ window.Struktogramm = {}; // nur als Eigenschaft von window, kein const – sons
         }
         const d = this.parseDecl(m[1]);
         const entry = scope.lookupEntry(d.name);
-        if (!entry) throw new TransError(`Variable ${d.name} ist nicht deklariert („Deklaration und Einlesen: ${d.name} als Ganzzahl“ verwenden)`);
+        if (!entry) throw new TransError(`Variable ${d.name} ist nicht deklariert – am Anfang des Programms einfügen, z. B. „Deklaration und Initialisierung: ${d.name} als Ganzzahl = 0“`);
         if (entry.pending) { if (!d.type) throw new TransError('Datentyp bitte angeben („Einlesen: x als Ganzzahl“)'); entry.type = d.type; entry.pending = false; entry.frame.vtype = d.type; entry.frame.value = entry.frame.access === 'private' ? null : (d.type === 'String' ? '""' : '0'); }
         if (d.type && d.type !== entry.type) throw new TransError(`${d.name} wurde als ${TYPES_DE[entry.type]} deklariert`);
         return out(F.assign(d.name, this.einlesenCall(entry.type, d.name)));

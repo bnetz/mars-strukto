@@ -190,7 +190,7 @@ window.SgArbeitsplatz = {}; // nur als Eigenschaft von window, kein const – so
     function varsLeeren() { vTab.innerHTML = ''; vLeer.classList.remove('hidden'); }
 
     /* ---------------- Ausführen */
-    let laeuft = false, schrittBetrieb = false, schrittWeiter = null, letzte = null, laufNr = 0;
+    let laeuft = false, schrittBetrieb = false, schrittWeiter = null, letzte = null, laufNr = 0, hauptFr = null;
     const markieren = () => { if (letzte) editor.highlight(letzte, schrittBetrieb); };
     function knoepfe() {
       bStopp.disabled = !laeuft;
@@ -213,12 +213,13 @@ window.SgArbeitsplatz = {}; // nur als Eigenschaft von window, kein const – so
         aus.textContent = ''; zeile('⚠ Das Struktogramm hat noch ' + (r.errors.length === 1 ? 'einen Fehler' : r.errors.length + ' Fehler') + ' (rot markiert). Erst wenn alles stimmt, lässt es sich ausführen.\n', 'sga-fehler');
         return;
       }
-      const nr = ++laufNr; laeuft = true; schrittBetrieb = !!schritt; letzte = null;
+      const nr = ++laufNr; laeuft = true; schrittBetrieb = !!schritt; letzte = null; hauptFr = null;
       aus.textContent = ''; varsLeeren(); knoepfe();
       verteilerAnmelden();
       const schrittFn = async (id, fr) => {
         if (nr !== laufNr) throw Interp.ABORT;
         const b = r.map.get(id); if (b) letzte = b;
+        if (fr && fr.method === '_run') hauptFr = fr;
         editor.highlight(letzte, schrittBetrieb); zeigeVars(fr);
         if (schrittBetrieb) { await new Promise(res => { schrittWeiter = res; }); if (nr !== laufNr) throw Interp.ABORT; }
         else if (+tempo.value > 0) { await warte(+tempo.value); if (nr !== laufNr) throw Interp.ABORT; }
@@ -241,6 +242,7 @@ window.SgArbeitsplatz = {}; // nur als Eigenschaft von window, kein const – so
       const ende = async () => { for (const f of MS._ende) { try { await f(api, gestoppt ? 'gestoppt' : ergebnis ? laufzeitText(ergebnis) : null); } catch (e) { console.error('MarsStrukto.beimEnde:', e); } } };
       if (nr !== laufNr) { await ende(); return; }
       laeuft = false; knoepfe();
+      if (!ergebnis && hauptFr) zeigeVars(hauptFr); // was das letzte Kästchen geändert hat (16.12.2026) – sonst werden die Werte nur vor jedem Kästchen gezeigt
       if (gestoppt) { editor.highlight(null); await ende(); return; }
       const nl = aus.textContent && !aus.textContent.endsWith('\n') ? '\n' : '';
       if (ergebnis) { zeile(nl + '⚠ Fehler beim Ausführen: ' + laufzeitText(ergebnis) + '\n', 'sga-fehler'); editor.highlight(letzte); }
