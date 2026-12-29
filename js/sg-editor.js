@@ -39,12 +39,24 @@ window.SgEditor = {}; // nur als Eigenschaft von window, kein const – sonst br
       ['Ausgabe: ', L('wert')],
       ['Rückgabe: ', L('wert')],
       ['Aufruf: ', L('name'), '(', L('wert'), ')'],
+      // Kombinationen mit „Aufruf“ (29.12.2026), beide Reihenfolgen; angeboten wird nur „… und Aufruf“
+      ['Deklaration und Initialisierung und Aufruf: ', L('name'), ' als ', L('typ'), ' = ', L('wert')],
+      ['Deklaration und Initialisierung und Aufruf: ', L('name'), ' = ', L('wert')],
+      ['Aufruf und Deklaration und Initialisierung: ', L('name'), ' als ', L('typ'), ' = ', L('wert')],
+      ['Aufruf und Deklaration und Initialisierung: ', L('name'), ' = ', L('wert')],
+      ['Initialisierung und Aufruf: ', L('name'), ' = ', L('wert')],
+      ['Aufruf und Initialisierung: ', L('name'), ' = ', L('wert')],
+      ['Zuweisung und Aufruf: ', L('name'), ' = ', L('wert')],
+      ['Aufruf und Zuweisung: ', L('name'), ' = ', L('wert')],
+      ['Ausgabe und Aufruf: ', L('wert')],
+      ['Aufruf und Ausgabe: ', L('wert')],
+      ['Rückgabe und Aufruf: ', L('wert')],
+      ['Aufruf und Rückgabe: ', L('wert')],
       // Schreibweisen aus Guanas Abi-Aufgaben (Vorlagen wie im PDF): werden angezeigt, aber nirgends zum Einfügen angeboten
       ['Deklaration und Zuweisung: ', L('name'), ' als ', L('typ'), ' = ', L('wert')],
       ['Deklaration und Zuweisung: ', L('name'), ' = ', L('wert')],
       ['Deklaration und Eingabe: ', L('name'), ' als ', L('typ')],
       ['Deklaration und Eingabe: ', L('name')],
-      ['Aufruf und Zuweisung: ', L('name'), ' = ', L('wert')],
       ['//', L('wert')]
     ],
     head: [
@@ -615,9 +627,7 @@ window.SgEditor = {}; // nur als Eigenschaft von window, kein const – sonst br
         it.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); it._act(); };
         it._act = () => {
           this.hideMenus();
-          let t = tpl;
-          // Aufruf ohne eigene Unterprogramme: Textbaustein mit Platzhaltern
-          if (mode === 'call' && !this.doc.methods.some(x => x.name !== '_run')) t = 'Aufruf: {unterprogramm}({parameter})';
+          const t = tpl;
           this.newMode = t ? null : mode;
           this.insert(list, index, kind, '');
           this.newMode = null;
@@ -846,7 +856,7 @@ window.SgEditor = {}; // nur als Eigenschaft von window, kein const – sonst br
       else this.render();
       if (this.needsRender) this.render();
       // neu zur Deklaration geworden, aber nicht am Anfang des Programms: Hinweis
-      if (ed.field === 'text' && /^Deklaration/.test(v.trim()) && !/^Deklaration/.test(String(ed.original).trim())) this.deklHinweis(ed.box.id);
+      if (ed.field === 'text' && /^Deklaration/.test(Struktogramm.ohneAufruf(v).trim()) && !/^Deklaration/.test(Struktogramm.ohneAufruf(ed.original).trim())) this.deklHinweis(ed.box.id);
       this.host.focus({ preventScroll: true });
     }
     /* Werte- und Bedingungslücken (bzw. die ganze Bedingung) beim Übernehmen formatieren; Namen, Datentyp, feste Wörter bleiben */
@@ -903,7 +913,7 @@ window.SgEditor = {}; // nur als Eigenschaft von window, kein const – sonst br
           e.preventDefault();
           // ein fertiger Befehl ohne Parameter (z. B. geheRechts()): übernehmen und gleich weiter zum nächsten Kästchen
           // In Bedingungen und Schleifenköpfen nicht: dort geht es oft mit AND/OR weiter (Guana, 06.10.2026) – ein zweites Enter übernimmt
-          const it = items[i]; const fertig = !e.shiftKey && this.editing.field === 'text' && /\b(cmd|user)\b/.test(it.className) && /\(\)$/.test(it.dataset.insert);
+          const it = items[i]; const fertig = !e.shiftKey && this.editing.field === 'text' && /\b(cmd|user)\b/.test(it.className) && /^(?:Aufruf: )?[^:=]*\(\)$/.test(it.dataset.insert);
           this.acceptCompletion(it).then(() => { if (fertig) this.enterWeiter(); });
           return;
         }
@@ -1090,7 +1100,7 @@ window.SgEditor = {}; // nur als Eigenschaft von window, kein const – sonst br
       const out = new Map();
       const re = /^Deklaration[^:]*:\s*([A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*)\s+als\s+(Ganzzahl|Dezimalzahl|Zeichenkette|Wahrheitswert|Array)\b/;
       const reArr = /^Deklaration und Initialisierung:\s*([A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*)\s*=\s*\[/; // Array ohne „als Array“
-      const nimm = (b) => { if (b.kind !== 'stmt') return; const t = (b.text || '').trim(); const m = re.exec(t) || reArr.exec(t); if (m && !out.has(m[1])) out.set(m[1], m[2] || 'Array'); };
+      const nimm = (b) => { if (b.kind !== 'stmt') return; const t = Struktogramm.ohneAufruf(b.text).trim(); const m = re.exec(t) || reArr.exec(t); if (m && !out.has(m[1])) out.set(m[1], m[2] || 'Array'); };
       for (const v of this.vorgaben) out.set(v.name, 'Array');
       this.doc.attributes.forEach(nimm);
       const meth = box && this.doc.methods.find(m => { let drin = false; Struktogramm.walk({ attributes: [], methods: [m] }, b => { if (b.id === box.id) drin = true; }); return drin; });
@@ -1101,7 +1111,7 @@ window.SgEditor = {}; // nur als Eigenschaft von window, kein const – sonst br
       return out;
     }
     /* Vorschläge: Textbausteine und Peetie-Befehle */
-    candidates(prefix, field, afterAufruf, mode) {
+    candidates(prefix, field, imAusdruck, mode) {
       const p = prefix.trim().toLowerCase();
       const out = [];
       const T = { stmt: Struktogramm.templates('stmt'), loop: Struktogramm.templates('loop'), if: Struktogramm.templates('if') };
@@ -1109,7 +1119,7 @@ window.SgEditor = {}; // nur als Eigenschaft von window, kein const – sonst br
         // Auswahl aus dem Einfügemenü: nur die passenden Vorschläge anbieten
         if (mode === 'var') {
           // Aufbau nach Guana (24.10.2026): oben „häufig benötigt“ (drei Bausteine), darunter „sonstige“ alphabetisch
-          const vt = T.stmt.filter(t => /^(Deklaration|Initialisierung|Zuweisung|Einlesen)/.test(t.t));
+          const vt = T.stmt.filter(t => !t.tipp && /^(Deklaration|Initialisierung|Zuweisung|Einlesen)/.test(t.t));
           const haeufig = [
             ['Deklaration und Initialisierung: variable als Ganzzahl = wert', 'Deklaration und Initialisierung: variable als Datentyp = wert', null],
             ['Zuweisung: variable = wert', null, null],
@@ -1122,14 +1132,24 @@ window.SgEditor = {}; // nur als Eigenschaft von window, kein const – sonst br
           return out;
         }
         if (mode === 'count') return T.loop.filter(t => !/^Wiederhole solange/.test(t.t) && !t.arr).reverse().concat(T.loop.filter(t => t.arr)).map(t => ({ label: t.t, insert: t.t, doc: t.d, kind: 'op' }));
-        if (mode === 'call') return this.doc.methods.filter(m => m.name !== '_run').map(m => ({ label: 'Aufruf: ' + m.name + '(' + m.params.map(x => x.name).join(', ') + ')', insert: 'Aufruf: ' + m.name + '(' + m.params.map(x => '{' + x.name + '}').join(', ') + ')', doc: 'Eigenes Unterprogramm' + (m.rtype && m.rtype !== 'void' ? ' (liefert ' + m.rtype + ')' : ''), kind: 'user' }));
+        if (mode === 'call') {
+          // „Aufruf: …“ und, wenn etwas zurückkommt, „Zuweisung und Aufruf: …“ (Berthold, 29.12.2026: Ausnahme von „im Menü nur, was wörtlich in der Operatorenliste steht“)
+          const eigene = this.doc.methods.filter(m => m.name !== '_run');
+          if (!eigene.length) return ['Aufruf: unterprogramm(parameter)', 'Zuweisung und Aufruf: variable = unterprogramm(parameter)'].map(x => T.stmt.find(t => t.t === x)).filter(Boolean).map(t => ({ label: t.t, insert: t.t, doc: t.d, kind: 'op' }));
+          for (const m of eigene) {
+            const name = m.name + '(' + m.params.map(x => x.name).join(', ') + ')', ins = m.name + '(' + m.params.map(x => '{' + x.name + '}').join(', ') + ')', liefert = m.rtype && m.rtype !== 'void';
+            if (liefert) out.push({ label: 'Zuweisung und Aufruf: variable = ' + name, insert: 'Zuweisung und Aufruf: variable = ' + ins, doc: 'Ergebnis (' + m.rtype + ') in einer Variablen speichern', kind: 'user' });
+            out.push({ label: 'Aufruf: ' + name, insert: 'Aufruf: ' + ins, doc: 'Eigenes Unterprogramm' + (liefert ? ' (liefert ' + m.rtype + ')' : ''), kind: 'user' });
+          }
+          return out;
+        }
         if (mode === 'stmt') {
           const bl = Struktogramm.builtins();
           // Aufbau nach Guana (24.10.2026): „Peetie-Befehle“, dann „häufig benötigt“ in seiner Reihenfolge, Übriges unter „sonstige“
           const befehle = [];
           for (const g of SgEditor.GROUPS) for (const it of g.items) { const name = it.replace(/\(.*$/, ''); const ms = bl.get(name); if (ms && ms[0].ret === 'void' && this.sichtbar(name)) befehle.push({ label: it, insert: it, doc: Struktogramm.befehlText(name), kind: 'cmd', ret: ms[0].ret }); }
           if (befehle.length) out.push({ kopf: Struktogramm.TEXTE.befehle }, ...befehle);
-          const ops = T.stmt.filter(t => /^(Ausgabe|Rückgabe)/.test(t.t));
+          const ops = T.stmt.filter(t => !t.tipp && /^(Ausgabe|Rückgabe)/.test(t.t));
           const haeufig = ['Ausgabe: variable', 'Ausgabe: "Text " + variable', 'Ausgabe: "Text " + variable + Zeilenumbruch', 'Ausgabe: array[index]']; // Guana 25.10.2026: Zeilenumbruch als Drittes, Rückgabe unter „sonstige“
           const h = haeufig.map(x => ops.find(t => t.t === x)).filter(Boolean);
           if (h.length) out.push({ kopf: 'häufig benötigt', abstand: out.length > 0 }, ...h.map(t => ({ label: t.t, insert: t.t, doc: t.d, kind: 'op' })));
@@ -1155,7 +1175,8 @@ window.SgEditor = {}; // nur als Eigenschaft von window, kein const – sonst br
         for (const m of this.doc.methods) if (m.name !== '_run' && (!p || m.name.toLowerCase().includes(p))) {
           const call = m.name + '(' + m.params.map(x => '{' + x.name + '}').join(', ') + ')';
           const label = m.name + '(' + m.params.map(x => x.name).join(', ') + ')';
-          out.push({ label: 'Aufruf: ' + label, insert: (field === 'text' && !afterAufruf) ? 'Aufruf: ' + call : call, doc: 'Eigenes Unterprogramm' + (m.rtype && m.rtype !== 'void' ? ' (liefert ' + m.rtype + ')' : ''), kind: 'user' });
+          const vorne = field === 'text' && !imAusdruck ? 'Aufruf: ' : ''; // „Aufruf:“ nur am Anfang des Kästchens, nie mitten im Ausdruck (29.12.2026)
+          out.push({ label: vorne + label, insert: vorne + call, doc: 'Eigenes Unterprogramm' + (m.rtype && m.rtype !== 'void' ? ' (liefert ' + m.rtype + ')' : ''), kind: 'user' });
         }
       }
       // AND, OR, NOT als Vorschlag in Bedingungen (06.10.2026); UND, ODER, NICHT gehen genauso (04.11.2026, Guana) – && || ! tippt man direkt
@@ -1175,9 +1196,8 @@ window.SgEditor = {}; // nur als Eigenschaft von window, kein const – sonst br
       // innerhalb von Anführungszeichen (Text einer Ausgabe) nichts vorschlagen
       if (((upto.match(/"/g) || []).length % 2) === 1) { this.hideMenus(); return; }
       if (!force && !prefix && v.trim()) { this.hideMenus(); return; }
-      const afterAufruf = /Aufruf:\s*$/.test(upto.slice(0, upto.length - prefix.length));
       this._davorText = !!upto.slice(0, upto.length - prefix.length).trim(); // AND/OR erst nach einer ersten Bedingung vorschlagen
-      let cands = this.candidates(prefix, ed.field, afterAufruf, v.trim() ? null : ed.mode);
+      let cands = this.candidates(prefix, ed.field, !!this._davorText, v.trim() ? null : ed.mode);
       // Im Variablenbereich gibt es nur Deklarationen – keine Peetie-Befehle, keine Ausgabe usw. (Guana, 13.10.2026)
       if (ed.field === 'text' && this.inAttributes(ed.box)) cands = Struktogramm.templates('stmt').filter(t => /^Deklaration/.test(t.t) && (!prefix.trim() || t.t.toLowerCase().includes(prefix.trim().toLowerCase()))).map(t => ({ label: t.t, insert: t.t, doc: t.d, kind: 'op' }));
       // „Anzahl der Elemente des Arrays …“ in Bedingungen und Schleifenköpfen
@@ -1256,18 +1276,18 @@ window.SgEditor = {}; // nur als Eigenschaft von window, kein const – sonst br
       const w = /([A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*)$/.exec(upto); const wort = w ? w[1] : '';
       if (!force && !wort) { this.hideMenus(); return; }
       // Name einer neuen Variablen (Deklaration): nichts vorschlagen, der Name ist neu
-      if (r.a === 'name' && /^Deklaration/.test(davor)) { this.hideMenus(); return; }
+      if (r.a === 'name' && /^Deklaration/.test(Struktogramm.ohneAufruf(davor))) { this.hideMenus(); return; }
       let cands = [];
       const vars = [];
       for (const [n, t] of this.variablenFuer(ed.box)) if (!wort || n.toLowerCase().startsWith(wort.toLowerCase())) vars.push({ label: n, insert: n, doc: t, kind: 'var', prefix: wort });
       if (!force && wort && vars.some(x => x.insert === wort) && vars.length === 1) { this.hideMenus(); return; }
       if (r.a === 'name') {
-        if (/^Aufruf/.test(davor)) cands = this.doc.methods.filter(m => m.name !== '_run' && m.name.toLowerCase().startsWith(wort.toLowerCase())).map(m => ({ label: m.name, insert: m.name, doc: 'Eigenes Unterprogramm', kind: 'user', prefix: wort }));
+        if (/^Aufruf:/.test(davor)) cands = this.doc.methods.filter(m => m.name !== '_run' && m.name.toLowerCase().startsWith(wort.toLowerCase())).map(m => ({ label: m.name, insert: m.name, doc: 'Eigenes Unterprogramm', kind: 'user', prefix: wort }));
         else cands = vars;
       } else {
         this._davorText = !!upto.slice(0, upto.length - wort.length).trim();
         const andere = this.candidates(wort, r.a === 'bed' ? 'cond' : 'text', true, null).filter(c => c.kind !== 'op' || /^(AND|OR|NOT|UND|ODER|NICHT) $/.test(c.insert)).filter(c => !(c.kind === 'cmd' && c.ret === 'void'));
-        for (const c of andere) { c.prefix = wort; if (c.kind === 'user') c.insert = c.insert.replace(/^Aufruf:\s*/, ''); }
+        for (const c of andere) { c.prefix = wort; }
         // „Zeilenumbruch“ (Operatorenliste) am Ende einer Ausgabe anhängen: „… + Zeilenumbruch“ (Guana, 13.10.2026)
         const zu = r.a === 'wert' && wort && 'zeilenumbruch'.startsWith(wort.toLowerCase()) && wort.length < 13 ? [{ label: 'Zeilenumbruch', insert: 'Zeilenumbruch', doc: 'neue Zeile in der Ausgabe', kind: 'var', prefix: wort }] : [];
         cands = zu.concat(vars, andere).slice(0, 14);

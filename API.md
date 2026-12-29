@@ -136,7 +136,7 @@ Alles, was in dieser Datei steht, bleibt in Version 1 so (unter `…/mars-strukt
 - Für Animationen `async` und `await` verwenden; bei langen Abläufen `this.laeuft()` prüfen.
 - Die Welt in `MarsStrukto.beimStart(...)` zurücksetzen, damit jeder Lauf gleich beginnt.
 - Namen ohne Umlaute und ohne Leerzeichen (`geheVor`, nicht `gehe vor` oder `gehVör`).
-- Im Struktogramm werden Befehle ohne Operator geschrieben (`geheVor()`), eigene Unterprogramme dagegen mit `Aufruf: name(…)`.
+- Im Struktogramm werden Befehle ohne Operator geschrieben (`geheVor()`), eigene Unterprogramme dagegen mit `Aufruf: name(…)`, mit Rückgabewert `Zuweisung und Aufruf: x = name(…)`.
 
 ## Lizenz
 

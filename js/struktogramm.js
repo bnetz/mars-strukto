@@ -58,8 +58,22 @@ window.Struktogramm = {}; // nur als Eigenschaft von window, kein const – sons
     }
     return doc;
   };
+  /* „Aufruf“ in Kombination mit einem anderen Operator (Operatorenliste 2.2; Berthold, 29.12.2026): „Zuweisung und Aufruf: x = f(3)“.
+     Kommt ein Aufruf dazu, steht „und Aufruf“ vorne beim Operator, im Ausdruck nur f(3). Angenommen wird auch die umgekehrte Reihenfolge
+     („Aufruf und Zuweisung:“). ohneAufruf macht daraus den einfachen Operator, damit Übersetzer und Prüfungen nur eine Schreibweise kennen. */
+  const MIT_AUFRUF = 'Deklaration und (?:Initialisierung|Zuweisung)|Initialisierung|Zuweisung|(?:Zeilenweise )?Ausgabe|Rückgabe';
+  const AUFRUF_RE = new RegExp('^(\\s*)(?:(' + MIT_AUFRUF + ') und Aufruf|Aufruf und (' + MIT_AUFRUF + ')):');
+  Struktogramm.ohneAufruf = (text) => String(text == null ? '' : text).replace(AUFRUF_RE, (m, l, a, b) => l + (a || b) + ':');
+  /* Kopie eines Struktogramms mit einfachen Operatoren (für die Prüfungen der Missionen und Übungen); Kennungen bleiben */
+  Struktogramm.ohneAufrufDoc = function (doc) {
+    const c = JSON.parse(JSON.stringify(doc));
+    Struktogramm.walk(c, b => { if (b.kind === 'stmt') b.text = Struktogramm.ohneAufruf(b.text); });
+    return c;
+  };
+  /* Steht im Ausdruck (außerhalb von Texten) ein Aufruf, also name(…)? */
+  const enthaeltAufruf = (text) => { for (const m of String(text).replace(/["„“”](?:[^"„“”\\]|\\.)*["„“”]/g, '""').matchAll(/([A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*)\s*\(/g)) if (!/^(AND|OR|NOT|UND|ODER|NICHT|und|oder|nicht)$/.test(m[1])) return true; return false; };
   /* Anzahl der Deklarationen ganz am Anfang einer Liste (Missionsrahmen: sie stehen vor dem Rahmen und laufen nur einmal) */
-  Struktogramm.istDeklaration = (b) => !!b && b.kind === 'stmt' && /^Deklaration/.test(String(b.text || '').trim());
+  Struktogramm.istDeklaration = (b) => !!b && b.kind === 'stmt' && /^Deklaration/.test(Struktogramm.ohneAufruf(b.text).trim());
   /* Seit 24.10.2026 (Guana: Variablen, die man in der Missionsschleife deklariert, hüpften nach oben): Kästchen vor dem Rahmen tragen
      das Merkmal vor: true, sobald der Editor das Hauptprogramm einmal geordnet hat (m.vorFest). Ohne vorFest (alte Speicherstände,
      Dateien, Musterlösungen) gilt die alte Regel: alle Deklarationen ganz am Anfang. */
@@ -301,7 +315,7 @@ window.Struktogramm = {}; // nur als Eigenschaft von window, kein const – sons
     const innen = new RegExp('^\\s*(Zähle\\s+' + esc + '\\s+von\\s|Wiederhole von\\s+' + esc + '\\s*=)');
     const text = 'ist die Zählvariable der Schleife „' + kopf + '“ und wird von der Schleife selbst weitergezählt. Hier darf sie nicht verändert werden – zum Mitzählen eine eigene Variable nehmen (z. B. „anzahl“).';
     for (const b of liste || []) {
-      if (b.kind === 'stmt' && zuw.test(String(b.text || ''))) melden(b.id, '„' + v + '“ ' + text);
+      if (b.kind === 'stmt' && zuw.test(Struktogramm.ohneAufruf(b.text))) melden(b.id, '„' + v + '“ ' + text);
       else if (b.kind === 'if') { zaehlvariableVeraendert(b.then, v, kopf, melden); zaehlvariableVeraendert(b.else, v, kopf, melden); }
       else if (b.kind === 'loop') {
         if (innen.test(String(b.head || ''))) melden(b.id, 'Die innere Schleife benutzt dieselbe Zählvariable „' + v + '“ wie die äußere Schleife „' + kopf + '“. Jede Schleife braucht ihre eigene Zählvariable.');
@@ -501,11 +515,13 @@ window.Struktogramm = {}; // nur als Eigenschaft von window, kein const – sons
       const F = this.F; let text = String(box.text || '').replace(/\s+/g, ' ').trim();
       const out = (f) => [this.link(f, box.id)];
       if (!text) throw new TransError('Das Kästchen ist leer');
+      const mitAufruf = text; text = Struktogramm.ohneAufruf(text);
+      if (text !== mitAufruf && !enthaeltAufruf(text.slice(text.indexOf(':') + 1))) throw new TransError(`Hier steht „${mitAufruf.slice(0, mitAufruf.indexOf(':'))}“, es wird aber kein Unterprogramm aufgerufen. Ohne Aufruf schreibt man: „${text}“`);
       const abi = abiModus();
       if (abi) {
         // Schreibweisen der Prüfungsaufgaben (Abi-Drill, Guana 07.10.2026: Vorgaben genau wie in der Vorlage)
         if (/^\/\//.test(text)) return []; // Kommentarkästchen
-        text = text.replace(/^Deklaration und Zuweisung:/, 'Deklaration und Initialisierung:').replace(/^Aufruf und Zuweisung:/, 'Zuweisung:').replace(/^Deklaration und Eingabe:/, 'Deklaration und Einlesen:');
+        text = text.replace(/^Deklaration und Zuweisung:/, 'Deklaration und Initialisierung:').replace(/^Deklaration und Eingabe:/, 'Deklaration und Einlesen:');
       }
       namenImKaestchen(text);
       let m;
@@ -719,7 +735,7 @@ window.Struktogramm = {}; // nur als Eigenschaft von window, kein const – sons
     /* Ist name in einem anderen Programmteil deklariert (bzw. dort Parameter)? Seit 13.10.2026 gelten Variablen nur dort */
     anderswoDeklariert(name) {
       const re = new RegExp('^Deklaration[^:]*:\\s*' + name + '\\b');
-      return this.doc.methods.some(m => m !== this.aktMethode && (m.params.some(p => p.name === name) || (() => { let ja = false; Struktogramm.walk({ attributes: [], methods: [m] }, b => { if (b.kind === 'stmt' && re.test(String(b.text).trim())) ja = true; }); return ja; })()));
+      return this.doc.methods.some(m => m !== this.aktMethode && (m.params.some(p => p.name === name) || (() => { let ja = false; Struktogramm.walk({ attributes: [], methods: [m] }, b => { if (b.kind === 'stmt' && re.test(Struktogramm.ohneAufruf(b.text).trim())) ja = true; }); return ja; })()));
     }
     /* Parameter stehen ohne Datentyp im Kopf (Guana, 13.10.2026): der Typ kommt aus den Aufrufen */
     beobachte(name, args, scope) {
@@ -767,7 +783,7 @@ window.Struktogramm = {}; // nur als Eigenschaft von window, kein const – sons
       for (const b of this.doc.attributes) {
         if (b.kind !== 'stmt') { this.err(b.id, 'Oben bei den Variablen sind nur Deklarationen erlaubt'); continue; }
         try {
-          const t = String(b.text).trim();
+          const t = Struktogramm.ohneAufruf(b.text).trim();
           if (!/^Deklaration/.test(t)) throw new TransError('Variablen werden hier deklariert: „Deklaration und Initialisierung: treffer als Ganzzahl = 0“');
           model.fields.push(...this.stmt(b, fieldScope, true));
         } catch (e) { if (e instanceof TransError) this.err(b.id, e.message); else throw e; }
@@ -868,7 +884,7 @@ window.Struktogramm = {}; // nur als Eigenschaft von window, kein const – sons
   function anderswoDeklariert(doc, name, boxId) {
     const re = new RegExp('^Deklaration[^:]*:\\s*' + name + '\\b');
     const hier = doc.methods.find(m => { let drin = false; Struktogramm.walk({ attributes: [], methods: [m] }, b => { if (b.id === boxId) drin = true; }); return drin; });
-    return doc.methods.some(m => m !== hier && (m.params.some(p => p.name === name) || (() => { let ja = false; Struktogramm.walk({ attributes: [], methods: [m] }, b => { if (b.kind === 'stmt' && re.test(String(b.text).trim())) ja = true; }); return ja; })()));
+    return doc.methods.some(m => m !== hier && (m.params.some(p => p.name === name) || (() => { let ja = false; Struktogramm.walk({ attributes: [], methods: [m] }, b => { if (b.kind === 'stmt' && re.test(Struktogramm.ohneAufruf(b.text).trim())) ja = true; }); return ja; })()));
   }
   /* javac-Deutsch → Schülerdeutsch */
   function friendly(msg) {
@@ -880,6 +896,7 @@ window.Struktogramm = {}; // nur als Eigenschaft von window, kein const – sons
     if ((m = /Variable (\w+) ist bereits/.exec(msg))) return `Die Variable ${m[1]} gibt es schon`;
     if (/Ungültiger Ausdruck/.test(msg)) return 'Der Ausdruck ist nicht verständlich – Klammern, Anführungszeichen und Operatoren prüfen';
     if ((m = /Methode (\w+) in Klasse \w+ kann nicht auf die angegebenen Typen angewendet werden/.exec(msg))) return `„${m[1]}“ wird mit falschen Parametern aufgerufen`;
+    if (/"void"-Typ hier nicht zulässig/.test(msg)) return 'Dieses Unterprogramm gibt nichts zurück. Stelle im Kopf einen Rückgabetyp ein und beende es mit „Rückgabe: …“ – oder schreibe nur „Aufruf: …“.';
     if (/Unerwarteter Rückgabewert/.test(msg)) return 'Dieses Unterprogramm hat keinen Rückgabetyp – „Rückgabe:“ ohne Wert oder Rückgabetyp im Kopf festlegen';
     if (/Rückgabewert fehlt/.test(msg)) return 'Nach „Rückgabe:“ fehlt der Wert';
     return msg.split('\n')[0];
@@ -912,13 +929,18 @@ window.Struktogramm = {}; // nur als Eigenschaft von window, kein const – sons
     out = out.replace(/NOT\s+([A-Za-z_]\w*(?:\(\)|\[[^\]]*\])?)\.equals\(([^()]*)\)/g, '$1 != $2').replace(/([A-Za-z_]\w*(?:\(\)|\[[^\]]*\])?)\.equals\(([^()]*)\)/g, '$1 == $2'); // auch inventar[i].equals("x")
     out = out.replace(/\(\)\s*\+\s*"\\n"/g, '() + Zeilenumbruch').replace(/\+ "\\n"/g, '+ Zeilenumbruch');
     out = out.replace(/\b([A-Za-z_]\w*)\.size\(\)/g, 'Anzahl der Elemente des Arrays $1');
-    // Peetie-Befehle behalten ihre Klammern; Aufrufe eigener Unterprogramme mit „Aufruf:“
-    out = out.replace(/\b([A-Za-z_]\w*)\(/g, (m, n, off) => userMethods.has(n) && !/Aufruf:\s*$/.test(out.slice(0, off)) ? 'Aufruf: ' + m : m);
+    // Aufrufe eigener Unterprogramme stehen im Ausdruck ohne „Aufruf:“ – das Wort steht vorne beim Operator (mitOperator, 29.12.2026)
     return out.trim();
   }
   Struktogramm.fromProgramm = function (model, name) {
     const doc = Struktogramm.newDoc(name || '');
     const um = new Map(model.methods.map(m => [m.name, m]));
+    /* Operator + Ausdruck; ruft der Ausdruck ein eigenes Unterprogramm auf, heißt es „… und Aufruf:“ */
+    const mitOperator = (op, src, links) => {
+      const ohneText = String(src).replace(/"(?:[^"\\]|\\.)*"/g, '""');
+      const ruft = [...ohneText.matchAll(/\b([A-Za-z_]\w*)\(/g)].some(m => um.has(m[1]));
+      return B.stmt(op + (ruft ? ' und Aufruf' : '') + ': ' + (links || '') + javaToBW(src, um));
+    };
     const zaehler = new Map(); // Zählvariable → Startwert der (ersten) Schleife
     const conv = (frames, isField) => {
       const out = [];
@@ -932,26 +954,26 @@ window.Struktogramm = {}; // nur als Eigenschaft von window, kein const – sons
             if (isArrayType(f.vtype)) out.push(B.stmt(v == null || v === '' || /^\[\s*\]$/.test(v) ? `Deklaration und Initialisierung: ${f.name} als Array = [ ]` : `Deklaration und Initialisierung: ${f.name} = ${javaToBW(v, um)}`));
             else if (em) out.push(B.stmt(`Deklaration und Einlesen: ${f.name} als ${t}`));
             else if (v == null || v === '') out.push(B.stmt(`Deklaration und Initialisierung: ${f.name} als ${t} = ${({ Ganzzahl: '0', Dezimalzahl: '0.0', Zeichenkette: '""', Wahrheitswert: 'false' })[t] || '0'}`)); // Guana 06.10.2026: immer mit Startwert
-            else out.push(B.stmt(`Deklaration und Initialisierung: ${f.name} als ${t} = ${javaToBW(v, um)}`));
+            else out.push(mitOperator('Deklaration und Initialisierung', v, `${f.name} als ${t} = `));
             break;
           }
           case 'assign': {
             const v = String(f.src).trim();
             if (/^einlesen(Ganzzahl|Dezimalzahl|Zeichenkette)\(("[^"]*")?\)$/.test(v)) out.push(B.stmt(`Einlesen: ${f.dest}`));
-            else out.push(B.stmt(`Zuweisung: ${javaToBW(f.dest, um)} = ${javaToBW(v, um)}`)); // auch links: a[a.size()] → a[Anzahl der Elemente des Arrays a]
+            else out.push(mitOperator('Zuweisung', v, `${javaToBW(f.dest, um)} = `)); // auch links: a[a.size()] → a[Anzahl der Elemente des Arrays a]
             break;
           }
           case 'call': {
             const e = String(f.expr).trim();
             const ta = /^textAusgeben\((.*)\)$/.exec(e);
-            if (ta) { let a = ta[1]; a = a.replace(/^"" \+ \(?(.*?)\)?$/, '$1'); out.push(B.stmt(`Ausgabe: ${javaToBW(a, um)}`)); break; }
+            if (ta) { let a = ta[1]; a = a.replace(/^"" \+ \(?(.*?)\)?$/, '$1'); out.push(mitOperator('Ausgabe', a)); break; }
             const cm = /^([A-Za-z_]\w*)\((.*)\)$/.exec(e);
             if (cm && um.has(cm[1])) out.push(B.stmt(`Aufruf: ${cm[1]}(${javaToBW(cm[2], um)})`));
             else if (cm && cm[2] === '') out.push(B.stmt(cm[1] + '()'));
             else out.push(B.stmt(javaToBW(e, um)));
             break;
           }
-          case 'return': out.push(B.stmt('Rückgabe: ' + (f.value == null ? '' : javaToBW(f.value, um)))); break;
+          case 'return': out.push(mitOperator('Rückgabe', f.value == null ? '' : f.value)); break;
           case 'if': {
             let els = f.else ? conv(f.else) : [];
             for (let i = f.elseifs.length - 1; i >= 0; i--) els = [B.if(javaToBW(f.elseifs[i].cond, um), conv(f.elseifs[i].body), els)];
@@ -1008,7 +1030,12 @@ window.Struktogramm = {}; // nur als Eigenschaft von window, kein const – sons
       { t: 'Zuweisung: array[index] = wert', d: 'Element eines Arrays ändern; Index = Anzahl der Elemente hängt einen Wert an', arr: true },
       { t: 'Ausgabe: array[index]', d: 'Ein Element ausgeben – „Ausgabe: array“ zeigt das ganze Array', arr: true },
       { t: 'Ausgabe: array', d: 'Das ganze Array ausgeben', arr: true },
-      { t: 'Deklaration und Initialisierung: anzahl = Anzahl der Elemente des Arrays array', d: 'Anzahl der Elemente eines Arrays (geht auch in Bedingungen und Schleifenköpfen)', arr: true }
+      { t: 'Deklaration und Initialisierung: anzahl = Anzahl der Elemente des Arrays array', d: 'Anzahl der Elemente eines Arrays (geht auch in Bedingungen und Schleifenköpfen)', arr: true },
+      // Kombinationen mit „Aufruf“ (Berthold, 29.12.2026); tipp: nur in der Vorschlagsliste beim Tippen, nicht in den Menüs „Variablen“ und „Anweisung“
+      { t: 'Zuweisung und Aufruf: variable = unterprogramm(parameter)', d: 'Unterprogramm aufrufen und sein Ergebnis in einer Variablen speichern', tipp: true },
+      { t: 'Deklaration und Initialisierung und Aufruf: variable als Ganzzahl = unterprogramm(parameter)', d: 'Variable anlegen und mit dem Ergebnis eines Unterprogramms füllen', tipp: true },
+      { t: 'Ausgabe und Aufruf: "Text " + unterprogramm(parameter)', d: 'Ergebnis eines Unterprogramms ausgeben', tipp: true },
+      { t: 'Rückgabe und Aufruf: unterprogramm(parameter)', d: 'Ergebnis eines anderen Unterprogramms zurückgeben', tipp: true }
     ],
     if: [
       { t: 'bedingung', d: 'Vergleiche: ==, !=, <, <=, >, >=  Logik: AND, OR, NOT' }
