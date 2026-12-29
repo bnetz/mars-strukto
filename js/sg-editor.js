@@ -907,7 +907,7 @@ window.SgEditor = {}; // nur als Eigenschaft von window, kein const – sonst br
       if (ac) {
         const items = [...ac.querySelectorAll('.sg-aci')]; let i = items.findIndex(x => x.classList.contains('sel'));
         if (e.key === 'ArrowDown') { e.preventDefault(); items[i]?.classList.remove('sel'); items[(i + 1) % items.length].classList.add('sel'); items[(i + 1) % items.length].scrollIntoView({ block: 'nearest' }); return; }
-        if (e.key === 'ArrowUp') { e.preventDefault(); items[i]?.classList.remove('sel'); items[(i - 1 + items.length) % items.length].classList.add('sel'); return; }
+        if (e.key === 'ArrowUp') { e.preventDefault(); items[i]?.classList.remove('sel'); items[(i - 1 + items.length) % items.length].classList.add('sel'); items[(i - 1 + items.length) % items.length].scrollIntoView({ block: 'nearest' }); return; }
         if (e.key === 'Tab' && i >= 0 && !this.hasPlaceholderAfterCursor() && !e.shiftKey && !(this.branchOf(this.editing) && !this.editing.ta.value.trim())) { e.preventDefault(); this.acceptCompletion(items[i]); return; }
         if (e.key === 'Enter' && i >= 0) {
           e.preventDefault();
@@ -1133,12 +1133,15 @@ window.SgEditor = {}; // nur als Eigenschaft von window, kein const – sonst br
         }
         if (mode === 'count') return T.loop.filter(t => !/^Wiederhole solange/.test(t.t) && !t.arr).reverse().concat(T.loop.filter(t => t.arr)).map(t => ({ label: t.t, insert: t.t, doc: t.d, kind: 'op' }));
         if (mode === 'call') {
-          // „Aufruf: …“ und, wenn etwas zurückkommt, „Zuweisung und Aufruf: …“ (Berthold, 29.12.2026: Ausnahme von „im Menü nur, was wörtlich in der Operatorenliste steht“)
+          // „Aufruf: …“ und, wenn etwas zurückkommt, „Zuweisung und Aufruf: …“ und „Ausgabe und Aufruf: …“ (Berthold, 29.12.2026: Ausnahme von „im Menü nur, was wörtlich in der Operatorenliste steht“)
           const eigene = this.doc.methods.filter(m => m.name !== '_run');
-          if (!eigene.length) return ['Aufruf: unterprogramm(parameter)', 'Zuweisung und Aufruf: variable = unterprogramm(parameter)'].map(x => T.stmt.find(t => t.t === x)).filter(Boolean).map(t => ({ label: t.t, insert: t.t, doc: t.d, kind: 'op' }));
+          if (!eigene.length) return ['Aufruf: unterprogramm(parameter)', 'Zuweisung und Aufruf: variable = unterprogramm(parameter)', 'Ausgabe und Aufruf: "Text " + unterprogramm(parameter)'].map(x => T.stmt.find(t => t.t === x)).filter(Boolean).map(t => ({ label: t.t, insert: t.t, doc: t.d, kind: 'op' }));
           for (const m of eigene) {
             const name = m.name + '(' + m.params.map(x => x.name).join(', ') + ')', ins = m.name + '(' + m.params.map(x => '{' + x.name + '}').join(', ') + ')', liefert = m.rtype && m.rtype !== 'void';
-            if (liefert) out.push({ label: 'Zuweisung und Aufruf: variable = ' + name, insert: 'Zuweisung und Aufruf: variable = ' + ins, doc: 'Ergebnis (' + m.rtype + ') in einer Variablen speichern', kind: 'user' });
+            if (liefert) {
+              out.push({ label: 'Zuweisung und Aufruf: variable = ' + name, insert: 'Zuweisung und Aufruf: variable = ' + ins, doc: 'Ergebnis (' + m.rtype + ') in einer Variablen speichern', kind: 'user' });
+              out.push({ label: 'Ausgabe und Aufruf: "Text " + ' + name, insert: 'Ausgabe und Aufruf: "Text " + ' + ins, doc: 'Ergebnis ausgeben', kind: 'user' });
+            }
             out.push({ label: 'Aufruf: ' + name, insert: 'Aufruf: ' + ins, doc: 'Eigenes Unterprogramm' + (liefert ? ' (liefert ' + m.rtype + ')' : ''), kind: 'user' });
           }
           return out;
@@ -1259,7 +1262,10 @@ window.SgEditor = {}; // nur als Eigenschaft von window, kein const – sonst br
       ac.querySelector('.sg-aci').classList.add('sel');
       const r = ta.getBoundingClientRect();
       ac.style.left = Math.max(4, r.left) + 'px'; ac.style.top = (r.bottom + 2) + 'px';
-      if (r.bottom + 360 > innerHeight) { ac.style.top = 'auto'; ac.style.bottom = (innerHeight - r.top + 2) + 'px'; }
+      // passt die Liste unten nicht hin, dorthin klappen, wo mehr Platz ist, und nie über den Rand (sonst sind Einträge nicht erreichbar; 29.12.2026)
+      const unten = innerHeight - r.bottom - 6, oben = r.top - 6;
+      if (unten < 360 && oben > unten) { ac.style.top = 'auto'; ac.style.bottom = (innerHeight - r.top + 2) + 'px'; }
+      ac.style.maxHeight = Math.max(80, Math.min(360, unten < 360 ? Math.max(oben, unten) : unten)) + 'px';
       document.body.appendChild(ac);
       // nach rechts nicht über den Rand: so weit nach links schieben wie nötig (Breite ergibt sich erst nach dem Einhängen)
       const br = ac.getBoundingClientRect(); if (br.right > innerWidth - 4) ac.style.left = Math.max(4, innerWidth - 4 - br.width) + 'px';
